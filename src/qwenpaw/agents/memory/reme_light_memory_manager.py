@@ -86,7 +86,7 @@ from ...utils.io_utils import run_sync_io
 if TYPE_CHECKING:
     from agentscope.model import ChatModelBase
     from reme import ReMe
-    from reme.application import Response
+    from reme.schema import Response
 
 
 def _supports_images(model: Any) -> bool:
