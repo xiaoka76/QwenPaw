@@ -586,6 +586,47 @@ def test_format_tools_strips_schema_metadata_before_sdk_validation() -> None:
     assert tools == original_tools
 
 
+def test_format_tools_strips_deprecated_parameter_before_sdk_validation() -> (
+    None
+):
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "write",
+                "description": "Write text to a file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "uri": {"type": "string"},
+                        "timeout": {
+                            "type": "number",
+                            "deprecated": True,
+                            "description": "Deprecated compatibility parameter.",
+                        },
+                    },
+                    "required": ["uri"],
+                },
+            },
+        },
+    ]
+    original_tools = copy.deepcopy(tools)
+
+    model = _make_provider().get_chat_model_instance("gemini-2.5-flash")
+    formatted_tools, tool_config = model._format_tools(tools, None)
+
+    config = genai_types.GenerateContentConfig(tools=formatted_tools)
+    assert tool_config is None
+    assert config.tools is not None
+    assert (
+        "deprecated"
+        not in formatted_tools[0]["function_declarations"][0]["parameters"][
+            "properties"
+        ]["timeout"]
+    )
+    assert tools == original_tools
+
+
 # -- update_config ------------------------------------------------------------
 
 

@@ -1499,7 +1499,7 @@ async def test_openai_local_pdf_uses_file_uri_without_http_download(
         raise AssertionError("Local PDF must not use requests.get")
 
     monkeypatch.setattr(
-        "agentscope.formatter._openai_formatter.requests.get",
+        "requests.get",
         fail_http_download,
     )
     formatter_class = model_factory._create_file_block_support_formatter(

@@ -79,7 +79,11 @@ def make_agent(tracker: SeenTracker) -> QwenPawAgent:
     agent._context_manager = tracker
     agent._gate_pending_stop = None
     agent._request_context = {}
-    agent.state = SimpleNamespace(context=[], reply_id="reply")
+    agent.state = SimpleNamespace(
+        context=[],
+        reply_id="reply",
+        get_reply_message=lambda _name=None: None,
+    )
     agent.name = "agent"
     agent.model = SimpleNamespace(model_key=None)
     agent._model_rejects_media = lambda: False

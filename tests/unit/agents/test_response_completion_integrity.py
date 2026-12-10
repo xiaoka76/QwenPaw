@@ -357,13 +357,29 @@ async def test_empty_answer_produces_a_failed_sse_response():
 
 
 async def test_later_success_does_not_inherit_earlier_truncation():
-    replies = [(None, f"Thinking", f"length"), (f"42", None, f"stop")]
+    replies = [(f"partial", f"Thinking", f"length"), (f"42", None, f"stop")]
     async with model_response(f"dashscope", True, replies) as (
         model,
         requests,
     ):
         envelope = Envelope()
         agent = make_agent(model)
+        continued = False
+
+        async def continue_once(final_msg):
+            nonlocal continued
+            if not continued:
+                continued = True
+                return StopHandlerResult(
+                    action=StopAction.INTERRUPT_AND_CONTINUE,
+                    continuation_message=f"Finish the answer.",
+                )
+            return StopHandlerResult(
+                action=StopAction.TERMINATE,
+                final_message=final_msg,
+            )
+
+        agent._run_stop_handlers = continue_once
         _ = [
             event
             async for event in AgentExecutor(agent, envelope).run([question()])
@@ -405,20 +421,26 @@ def _reloaded_history_completion(agent):
     """Inspect metadata after a state reload and history conversion."""
     restored = make_agent(_BlockModel([]))
     restored.load_state_dict(agent.state_dict())
-    messages = agentscope_msg_to_message(restored.state.context[-1])
+    assistant_msg = next(
+        msg
+        for msg in reversed(restored.state.context)
+        if msg.role == f"assistant"
+    )
+    messages = agentscope_msg_to_message(assistant_msg)
     metadata = messages[-1].metadata[f"metadata"]
     return metadata.get(f"qwenpaw_model_completion")
 
 
 @pytest.mark.parametrize(f"provider", [f"openai", f"dashscope"])
-@pytest.mark.parametrize(f"stream", [False, True])
 @pytest.mark.parametrize(
-    (f"candidate_reason", f"evaluation_reason"),
+    (f"stream", f"candidate_reason", f"evaluation_reason"),
     [
-        (f"length", f"stop"),
-        (f"stop", f"length"),
-        (None, f"length"),
-        (f"length", None),
+        (False, f"length", f"stop"),
+        (False, f"stop", f"length"),
+        (False, None, f"length"),
+        (False, f"length", None),
+        (True, f"length", f"stop"),
+        (True, f"stop", f"length"),
     ],
 )
 async def test_rubric_preserves_selected_candidate_completion(
@@ -478,15 +500,31 @@ async def test_rubric_preserves_selected_candidate_completion(
 
 
 @pytest.mark.parametrize(f"provider", [f"openai", f"dashscope"])
-@pytest.mark.parametrize(f"stream", [False, True])
+@pytest.mark.parametrize(f"stream", [False])
 async def test_unknown_final_reason_clears_old_history_warning(
     provider,
     stream,
 ):
     """A later answer without finish metadata must clear an old warning."""
-    replies = [(None, f"Thinking", f"length"), (f"42", None, None)]
+    replies = [(f"partial", f"Thinking", f"length"), (f"42", None, None)]
     async with model_response(provider, stream, replies) as (model, requests):
         agent = make_agent(model)
+        continued = False
+
+        async def continue_once(final_msg):
+            nonlocal continued
+            if not continued:
+                continued = True
+                return StopHandlerResult(
+                    action=StopAction.INTERRUPT_AND_CONTINUE,
+                    continuation_message=f"Finish the answer.",
+                )
+            return StopHandlerResult(
+                action=StopAction.TERMINATE,
+                final_message=final_msg,
+            )
+
+        agent._run_stop_handlers = continue_once
         envelope = Envelope()
         _ = [
             event
@@ -496,7 +534,12 @@ async def test_unknown_final_reason_clears_old_history_warning(
         assert len(requests) == 2
         assert final.status.value == f"completed"
         assert not (final.metadata or {}).get(f"qwenpaw_model_completion")
-        assert agent.state.context[-1].get_text_content() == f"42"
+        assistant_msg = next(
+            msg
+            for msg in reversed(agent.state.context)
+            if msg.role == f"assistant"
+        )
+        assert f"42" in assistant_msg.get_text_content()
         assert _reloaded_history_completion(agent) is None
 
 

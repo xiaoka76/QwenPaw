@@ -79,13 +79,14 @@ def _make_chunk(
     *,
     content: str | None = None,
     reasoning_content: str | None = None,
+    finish_reason: str | None = None,
 ) -> Any:
     delta = SimpleNamespace(
         reasoning_content=reasoning_content,
         content=content,
         tool_calls=tool_calls,
     )
-    choice = SimpleNamespace(delta=delta, finish_reason=None)
+    choice = SimpleNamespace(delta=delta, finish_reason=finish_reason)
     return SimpleNamespace(usage=None, choices=[choice])
 
 
@@ -119,7 +120,7 @@ async def test_stream_parser_skips_tool_call_without_function() -> None:
         [
             _make_chunk([malformed_tool_call]),
             _make_chunk([none_arguments_tool_call]),
-            _make_chunk([valid_tool_call]),
+            _make_chunk([valid_tool_call], finish_reason="tool_calls"),
         ],
     )
 
@@ -164,7 +165,9 @@ async def test_stream_parser_carries_extra_content_on_strict_block() -> None:
 
     responses = await model.parse_stream_for_test(
         datetime.now(),
-        FakeAsyncStream([_make_chunk([tool_call])]),
+        FakeAsyncStream(
+            [_make_chunk([tool_call], finish_reason="tool_calls")],
+        ),
     )
 
     tool_blocks = [
@@ -198,7 +201,7 @@ async def test_chat_model_call_emits_one_accumulated_final_response() -> None:
         FakeAsyncStream(
             [
                 _make_chunk(content="hel"),
-                _make_chunk(content="lo"),
+                _make_chunk(content="lo", finish_reason="stop"),
             ],
         ),
     )
@@ -236,7 +239,12 @@ async def test_full_stream_preserves_extra_from_later_chunk(
     )
 
     responses = await model.call_stream_for_test(
-        FakeAsyncStream([_make_chunk([first]), _make_chunk([second])]),
+        FakeAsyncStream(
+            [
+                _make_chunk([first]),
+                _make_chunk([second], finish_reason="tool_calls"),
+            ],
+        ),
     )
 
     final = responses[-1]
@@ -368,10 +376,13 @@ async def test_tagged_tool_calls_use_agentscope_blocks_once(
     tagged = '<tool_call>{"name":"ping","arguments":{"x":1}}</tool_call>'
     if use_reasoning:
         tagged_chunk = _make_chunk(reasoning_content=tagged)
-        following_chunk = _make_chunk(reasoning_content="done")
+        following_chunk = _make_chunk(
+            reasoning_content="done",
+            finish_reason="stop",
+        )
     else:
         tagged_chunk = _make_chunk(content=tagged)
-        following_chunk = _make_chunk(content="done")
+        following_chunk = _make_chunk(content="done", finish_reason="stop")
 
     responses = await model.parse_stream_for_test(
         datetime.now(),
@@ -418,7 +429,7 @@ async def test_multiple_tagged_tool_calls_have_unique_ids() -> None:
 
     responses = await model.parse_stream_for_test(
         datetime.now(),
-        FakeAsyncStream([_make_chunk(content=tagged)]),
+        FakeAsyncStream([_make_chunk(content=tagged, finish_reason="stop")]),
     )
 
     tool_blocks = [

@@ -2120,7 +2120,7 @@ def _create_file_block_support_formatter(
                     )
             return projected
 
-        def _format_anthropic_data_block(self, block):
+        async def _format_anthropic_data_block(self, block):
             """Route video ``DataBlock``s to our local helper; defer
             everything else to the upstream Anthropic formatter.
 
@@ -2180,7 +2180,7 @@ def _create_file_block_support_formatter(
                     ),
                 )
             else:
-                formatted = super()._format_anthropic_data_block(block)
+                formatted = await super()._format_anthropic_data_block(block)
             if key is not None and _carries_media_payload(formatted):
                 seen.add(key)
             return formatted
@@ -2210,7 +2210,7 @@ def _create_file_block_support_formatter(
                 "text": marker,
             }
 
-        def _format_openai_data_block(self, block):
+        async def _format_openai_data_block(self, block):
             """Account marked video blocks before the OpenAI formatter
             rejects them.
 
@@ -2225,9 +2225,9 @@ def _create_file_block_support_formatter(
             video = self._qwenpaw_video_block(block)
             if video is not None:
                 return video
-            return super()._format_openai_data_block(block)
+            return await super()._format_openai_data_block(block)
 
-        def _format_dashscope_data_block(self, block):
+        async def _format_dashscope_data_block(self, block):
             """Account marked video blocks before the DashScope formatter
             handles them.
 
@@ -2238,7 +2238,7 @@ def _create_file_block_support_formatter(
             video = self._qwenpaw_video_block(block)
             if video is not None:
                 return video
-            return super()._format_dashscope_data_block(block)
+            return await super()._format_dashscope_data_block(block)
 
         # pylint: disable=too-many-branches, too-many-statements
         async def format(self, msgs):

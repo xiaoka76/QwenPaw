@@ -43,28 +43,28 @@ def test_remote_url_is_not_inlined() -> None:
     assert _CappingDashScopeFormatter._inline_media_size(source) is None
 
 
-def test_oversized_video_is_replaced_with_text_placeholder() -> None:
+async def test_oversized_video_is_replaced_with_text_placeholder() -> None:
     source = _base64_source(MAX_INLINE_MEDIA_BYTES + 1, "video/mp4")
-    out = _CappingDashScopeFormatter()._format_video_source(
+    out = await _CappingDashScopeFormatter()._format_video_source(
         source,
     )
     assert out["type"] == "text"
     assert "omitted" in out["text"]
 
 
-def test_small_image_passes_through() -> None:
+async def test_small_image_passes_through() -> None:
     source = _base64_source(2048, "image/jpeg")
-    out = _CappingDashScopeFormatter()._format_image_source(
+    out = await _CappingDashScopeFormatter()._format_image_source(
         source,
     )
     assert out["type"] == "image_url"
     assert out["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
 
-def test_remote_video_passes_through_unchanged() -> None:
+async def test_remote_video_passes_through_unchanged() -> None:
     from agentscope.message import URLSource
 
-    out = _CappingDashScopeFormatter()._format_video_source(
+    out = await _CappingDashScopeFormatter()._format_video_source(
         URLSource(url="https://cdn.example.com/v.mp4", media_type="video/mp4"),
     )
     assert out == {
@@ -73,7 +73,7 @@ def test_remote_video_passes_through_unchanged() -> None:
     }
 
 
-def test_missing_file_is_passed_through_to_base() -> None:
+async def test_missing_file_is_passed_through_to_base() -> None:
     # Unprepared local URLs must not reach AgentScope's synchronous reader.
     from agentscope.message import URLSource
 
@@ -82,7 +82,7 @@ def test_missing_file_is_passed_through_to_base() -> None:
         media_type="video/mp4",
     )
     assert _CappingDashScopeFormatter._inline_media_size(source) is None
-    out = _CappingDashScopeFormatter()._format_video_source(source)
+    out = await _CappingDashScopeFormatter()._format_video_source(source)
     assert out["type"] == "text"
     assert "preparation was bypassed" in out["text"]
 
@@ -98,12 +98,14 @@ def test_custom_threshold_is_honored() -> None:
     )
 
 
-def test_zero_threshold_disables_capping() -> None:
+async def test_zero_threshold_disables_capping() -> None:
     source = _base64_source(MAX_INLINE_MEDIA_BYTES + 1, "video/mp4")
     # max_bytes=0 means disabled -> never capped, defer to base formatter.
     assert (
         _CappingDashScopeFormatter(max_bytes=0)._maybe_cap(source, "video")
         is None
     )
-    out = _CappingDashScopeFormatter(max_bytes=0)._format_video_source(source)
+    out = await _CappingDashScopeFormatter(max_bytes=0)._format_video_source(
+        source,
+    )
     assert out["type"] == "video_url"

@@ -75,7 +75,10 @@ _VIDEO_ZERO_LIMIT = (
 def _agent_with_context(context: list) -> QwenPawAgent:
     """Build a bare agent with only a state.context — no model needed."""
     agent = object.__new__(QwenPawAgent)
-    agent.state = SimpleNamespace(context=context)
+    agent.state = SimpleNamespace(
+        context=context,
+        get_reply_message=lambda _name=None: None,
+    )
     return agent
 
 
@@ -97,7 +100,11 @@ def _reasoning_agent() -> QwenPawAgent:
     agent._context_manager = None
     agent._gate_pending_stop = None
     agent._request_context = {}
-    agent.state = SimpleNamespace(context=[], reply_id="reply")
+    agent.state = SimpleNamespace(
+        context=[],
+        reply_id="reply",
+        get_reply_message=lambda _name=None: None,
+    )
     agent.name = "agent"
     agent.model = SimpleNamespace(model_key=None)
     agent._model_rejects_media = lambda: False

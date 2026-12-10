@@ -228,8 +228,8 @@ def test_default_max_bytes(cls) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_openai_oversized_image_capped() -> None:
-    out = _CappingOpenAIFormatter()._format_image_source(
+async def test_openai_oversized_image_capped() -> None:
+    out = await _CappingOpenAIFormatter()._format_image_source(
         _base64_source(MAX_INLINE_MEDIA_BYTES + 4, "image/jpeg"),
     )
     # OpenAI wire format uses {"type": "text", "text": ...}.
@@ -237,25 +237,25 @@ def test_openai_oversized_image_capped() -> None:
     assert "omitted" in out["text"]
 
 
-def test_openai_small_image_passthrough() -> None:
-    out = _CappingOpenAIFormatter()._format_image_source(
+async def test_openai_small_image_passthrough() -> None:
+    out = await _CappingOpenAIFormatter()._format_image_source(
         _base64_source(2046, "image/jpeg"),
     )
     assert out["type"] == "image_url"
     assert out["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
 
-def test_openai_oversized_audio_capped() -> None:
-    out = _CappingOpenAIFormatter()._format_audio_source(
+async def test_openai_oversized_audio_capped() -> None:
+    out = await _CappingOpenAIFormatter()._format_audio_source(
         _base64_source(MAX_INLINE_MEDIA_BYTES + 4, "audio/wav"),
     )
     assert out["type"] == "text"
     assert "omitted" in out["text"]
 
 
-def test_openai_oversized_pdf_capped_per_file() -> None:
+async def test_openai_oversized_pdf_capped_per_file() -> None:
     """PDF attachments also obey the per-file cap, not only the budget."""
-    out = _CappingOpenAIFormatter()._format_file_source(
+    out = await _CappingOpenAIFormatter()._format_file_source(
         _base64_source(MAX_INLINE_MEDIA_BYTES + 4, "application/pdf"),
         "doc.pdf",
     )
@@ -263,16 +263,16 @@ def test_openai_oversized_pdf_capped_per_file() -> None:
     assert "omitted" in out["text"]
 
 
-def test_openai_small_pdf_passthrough() -> None:
-    out = _CappingOpenAIFormatter()._format_file_source(
+async def test_openai_small_pdf_passthrough() -> None:
+    out = await _CappingOpenAIFormatter()._format_file_source(
         _base64_source(2046, "application/pdf"),
         "doc.pdf",
     )
     assert out["type"] == "file"
 
 
-def test_anthropic_oversized_image_capped() -> None:
-    out = _CappingAnthropicFormatter()._format_source(
+async def test_anthropic_oversized_image_capped() -> None:
+    out = await _CappingAnthropicFormatter()._format_source(
         _base64_source(MAX_INLINE_MEDIA_BYTES + 4, "image/png"),
         "image",
     )
@@ -281,8 +281,8 @@ def test_anthropic_oversized_image_capped() -> None:
     assert "omitted" in out["text"]
 
 
-def test_anthropic_small_image_passthrough() -> None:
-    out = _CappingAnthropicFormatter()._format_source(
+async def test_anthropic_small_image_passthrough() -> None:
+    out = await _CappingAnthropicFormatter()._format_source(
         _base64_source(2046, "image/png"),
         "image",
     )
@@ -290,8 +290,8 @@ def test_anthropic_small_image_passthrough() -> None:
     assert out["source"]["type"] == "base64"
 
 
-def test_anthropic_oversized_pdf_capped() -> None:
-    out = _CappingAnthropicFormatter()._format_source(
+async def test_anthropic_oversized_pdf_capped() -> None:
+    out = await _CappingAnthropicFormatter()._format_source(
         _base64_source(
             MAX_INLINE_MEDIA_BYTES + 4,
             "application/pdf",
@@ -302,8 +302,8 @@ def test_anthropic_oversized_pdf_capped() -> None:
     assert "omitted" in out["text"]
 
 
-def test_anthropic_small_pdf_passthrough() -> None:
-    out = _CappingAnthropicFormatter()._format_source(
+async def test_anthropic_small_pdf_passthrough() -> None:
+    out = await _CappingAnthropicFormatter()._format_source(
         _base64_source(2046, "application/pdf"),
         "document",
     )
@@ -311,8 +311,8 @@ def test_anthropic_small_pdf_passthrough() -> None:
     assert out["source"]["type"] == "base64"
 
 
-def test_gemini_oversized_media_capped_with_text_part() -> None:
-    out = _CappingGeminiFormatter()._format_media_source(
+async def test_gemini_oversized_media_capped_with_text_part() -> None:
+    out = await _CappingGeminiFormatter()._format_media_source(
         _base64_source(MAX_INLINE_MEDIA_BYTES + 4, "video/mp4"),
     )
     # Gemini part shape is {"text": ...}, NOT {"type": "text", ...}.
@@ -321,24 +321,24 @@ def test_gemini_oversized_media_capped_with_text_part() -> None:
     assert "type" not in out
 
 
-def test_gemini_small_media_passthrough() -> None:
-    out = _CappingGeminiFormatter()._format_media_source(
+async def test_gemini_small_media_passthrough() -> None:
+    out = await _CappingGeminiFormatter()._format_media_source(
         _base64_source(2046, "image/jpeg"),
     )
     assert "inline_data" in out
     assert out["inline_data"]["mime_type"] == "image/jpeg"
 
 
-def test_dashscope_oversized_video_capped() -> None:
-    out = _CappingDashScopeFormatter()._format_video_source(
+async def test_dashscope_oversized_video_capped() -> None:
+    out = await _CappingDashScopeFormatter()._format_video_source(
         _base64_source(MAX_INLINE_MEDIA_BYTES + 4, "video/mp4"),
     )
     assert out["type"] == "text"
     assert "omitted" in out["text"]
 
 
-def test_dashscope_remote_video_passthrough_unchanged() -> None:
-    out = _CappingDashScopeFormatter()._format_video_source(
+async def test_dashscope_remote_video_passthrough_unchanged() -> None:
+    out = await _CappingDashScopeFormatter()._format_video_source(
         URLSource(url="https://cdn.example.com/v.mp4", media_type="video/mp4"),
     )
     assert out == {
@@ -367,9 +367,9 @@ def test_bare_local_path_size_is_deferred(tmp_path) -> None:
     assert inline_media_size(source) is None
 
 
-def test_prepared_image_is_formatted_without_file_access() -> None:
+async def test_prepared_image_is_formatted_without_file_access() -> None:
     """Prepared in-memory media produces the expected provider payload."""
-    out = _CappingOpenAIFormatter()._format_image_source(
+    out = await _CappingOpenAIFormatter()._format_image_source(
         _base64_source(54, "image/png"),
     )
     assert out["type"] == "image_url"
@@ -1885,7 +1885,7 @@ def _forbid_sync_download(monkeypatch, what: str = "PDF") -> None:
         (_CappingOpenAIResponseFormatter, "input_text"),
     ],
 )
-def test_unprepared_local_pdf_is_not_read(
+async def test_unprepared_local_pdf_is_not_read(
     monkeypatch,
     tmp_path,
     formatter_cls,
@@ -1902,7 +1902,7 @@ def test_unprepared_local_pdf_is_not_read(
     _forbid_pdf_read(monkeypatch, str(path))
     _forbid_sync_download(monkeypatch)
 
-    out = formatter_cls()._format_file_source(
+    out = await formatter_cls()._format_file_source(
         URLSource(url=path.as_uri(), media_type="application/pdf"),
         "doc.pdf",
     )
@@ -1920,7 +1920,7 @@ def test_unprepared_local_pdf_is_not_read(
         (_CappingOpenAIResponseFormatter, "input_text"),
     ],
 )
-def test_unprepared_remote_pdf_is_not_downloaded(
+async def test_unprepared_remote_pdf_is_not_downloaded(
     monkeypatch,
     formatter_cls,
     text_type,
@@ -1933,7 +1933,7 @@ def test_unprepared_remote_pdf_is_not_downloaded(
     """
     _forbid_sync_download(monkeypatch)
 
-    out = formatter_cls()._format_file_source(
+    out = await formatter_cls()._format_file_source(
         URLSource(
             url="https://cdn.example.com/doc.pdf",
             media_type="application/pdf",
@@ -1954,14 +1954,14 @@ def test_unprepared_remote_pdf_is_not_downloaded(
         _CappingOpenAIResponseFormatter,
     ],
 )
-def test_prepared_pdf_is_still_inlined(formatter_cls) -> None:
+async def test_prepared_pdf_is_still_inlined(formatter_cls) -> None:
     """The guard only rejects unprepared sources: a prepared PDF inlines.
 
     A prepared PDF is a ``Base64Source``: the asynchronous preparation
     stage already read it off the event loop, so it carries its payload
     in memory and must still reach the wire.
     """
-    out = formatter_cls()._format_file_source(
+    out = await formatter_cls()._format_file_source(
         _base64_source(_EACH_IMAGE_BYTES, "application/pdf"),
         "doc.pdf",
     )
@@ -2065,7 +2065,7 @@ _REMOTE_AUDIO_URL = "https://cdn.example.com/clip.mp3"
         (_CappingOpenAIResponseFormatter, "input_text"),
     ],
 )
-def test_unprepared_remote_audio_is_not_downloaded(
+async def test_unprepared_remote_audio_is_not_downloaded(
     monkeypatch,
     formatter_cls,
     text_type,
@@ -2078,7 +2078,7 @@ def test_unprepared_remote_audio_is_not_downloaded(
     """
     _forbid_sync_download(monkeypatch, "audio")
 
-    out = formatter_cls()._format_audio_source(
+    out = await formatter_cls()._format_audio_source(
         URLSource(url=_REMOTE_AUDIO_URL, media_type="audio/mpeg"),
     )
 
@@ -2094,7 +2094,7 @@ def test_unprepared_remote_audio_is_not_downloaded(
         _CappingOpenAIResponseFormatter,
     ],
 )
-def test_prepared_audio_is_still_inlined(formatter_cls) -> None:
+async def test_prepared_audio_is_still_inlined(formatter_cls) -> None:
     """The guard only rejects unprepared sources: prepared audio inlines.
 
     A prepared audio source is a ``Base64Source``: the asynchronous
@@ -2103,14 +2103,14 @@ def test_prepared_audio_is_still_inlined(formatter_cls) -> None:
     """
     source = _base64_source(_EACH_IMAGE_BYTES, "audio/mpeg")
 
-    out = formatter_cls()._format_audio_source(source)
+    out = await formatter_cls()._format_audio_source(source)
 
     assert out["type"] == "input_audio"
     assert out["input_audio"]["data"] == source.data
     assert out["input_audio"]["format"] == "mp3"
 
 
-def test_unprepared_local_audio_stays_a_local_placeholder(
+async def test_unprepared_local_audio_stays_a_local_placeholder(
     monkeypatch,
     tmp_path,
 ) -> None:
@@ -2123,7 +2123,7 @@ def test_unprepared_local_audio_stays_a_local_placeholder(
     path.write_bytes(b"0" * 128)
     _forbid_sync_download(monkeypatch, "audio")
 
-    out = _CappingOpenAIFormatter()._format_audio_source(
+    out = await _CappingOpenAIFormatter()._format_audio_source(
         URLSource(url=path.as_uri(), media_type="audio/mpeg"),
     )
 
@@ -2132,7 +2132,7 @@ def test_unprepared_local_audio_stays_a_local_placeholder(
     assert "remote" not in out["text"]
 
 
-def test_remote_image_is_still_passed_through() -> None:
+async def test_remote_image_is_still_passed_through() -> None:
     """The remote guard covers audio only, not images.
 
     The OpenAI chat formatter hands a remote *image* URL to the API
@@ -2141,7 +2141,7 @@ def test_remote_image_is_still_passed_through() -> None:
     """
     url = "https://cdn.example.com/pic.png"
 
-    out = _CappingOpenAIFormatter()._format_image_source(
+    out = await _CappingOpenAIFormatter()._format_image_source(
         URLSource(url=url, media_type="image/png"),
     )
 
@@ -2149,14 +2149,14 @@ def test_remote_image_is_still_passed_through() -> None:
     assert out["image_url"]["url"] == url
 
 
-def test_remote_audio_is_still_passed_through_by_dashscope() -> None:
+async def test_remote_audio_is_still_passed_through_by_dashscope() -> None:
     """The remote guard covers the OpenAI formatters only.
 
     DashScope accepts an audio URL directly in its ``data`` field, so
     its base formatter performs no download and the remote URL must
     keep reaching the wire.
     """
-    out = _CappingDashScopeFormatter()._format_audio_source(
+    out = await _CappingDashScopeFormatter()._format_audio_source(
         URLSource(url=_REMOTE_AUDIO_URL, media_type="audio/mpeg"),
     )
 
