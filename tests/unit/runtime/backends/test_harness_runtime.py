@@ -221,6 +221,7 @@ def no_vendor_process(event, args):
 builtins.__import__, shutil.which = guarded_import, guarded_which
 sys.addaudithook(no_vendor_process)
 from agentscope.formatter import OpenAIChatFormatter
+from agentscope.message import TextBlock
 from agentscope.model import ChatModelBase
 from agentscope.model._model_response import ChatResponse
 from qwenpaw.app import _app as actual_app
@@ -254,7 +255,7 @@ class Model(ChatModelBase):
             )
             assert receipt["status"] == "accepted"
         return ChatResponse(
-            content=[{"type": "text", "text": "native-answer"}], is_last=True
+            content=[TextBlock(text="native-answer")], is_last=True
         )
 
 async def main():

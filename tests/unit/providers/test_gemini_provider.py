@@ -11,7 +11,13 @@ from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 
 import qwenpaw.providers.gemini_provider as gemini_provider_module
-from qwenpaw.providers.gemini_provider import GeminiProvider
+from qwenpaw.providers.gemini_provider import (
+    GeminiProvider,
+    resolve_thinking_config,
+)
+from qwenpaw.providers.model_info import ModelInfo
+from qwenpaw.providers.provider import agent_thinking_level
+from qwenpaw.providers.thinking import ThinkingControl
 
 
 def _make_provider(**overrides) -> GeminiProvider:
@@ -602,7 +608,9 @@ def test_format_tools_strips_deprecated_parameter_before_sdk_validation() -> (
                         "timeout": {
                             "type": "number",
                             "deprecated": True,
-                            "description": "Deprecated compatibility parameter.",
+                            "description": (
+                                "Deprecated compatibility parameter."
+                            ),
                         },
                     },
                     "required": ["uri"],
@@ -665,3 +673,83 @@ async def test_update_config_skips_none_values() -> None:
 
     assert provider.name == "Gemini"
     assert provider.api_key == "gem-test"
+
+
+@pytest.mark.parametrize(
+    ("raw_thinking", "expected_include_thoughts"),
+    [
+        ({"thinking_level": "high"}, True),
+        ({"thinking_budget": 8192}, True),
+        ({"thinking_level": "high", "include_thoughts": False}, False),
+        ({"thinking_budget": 0}, None),
+    ],
+)
+def test_resolve_thinking_config_streams_thoughts_when_active(
+    raw_thinking: dict,
+    expected_include_thoughts: bool | None,
+) -> None:
+    original = {"thinking_config": dict(raw_thinking)}
+    resolved = resolve_thinking_config(
+        original,
+        parameters=SimpleNamespace(
+            thinking_enable=False,
+            thinking_budget=None,
+        ),
+    )
+
+    assert original == {"thinking_config": raw_thinking}
+    assert (
+        resolved["thinking_config"].get("include_thoughts")
+        is expected_include_thoughts
+    )
+
+
+async def test_gemini_model_default_thinking_applies_and_streams_thoughts(
+    monkeypatch,
+) -> None:
+    captured: dict = {}
+
+    class FakeModels:
+        async def generate_content_stream(self, **kwargs):
+            captured.update(kwargs)
+            return _AsyncIter([])
+
+    fake_client = SimpleNamespace(
+        aio=SimpleNamespace(models=FakeModels()),
+    )
+    monkeypatch.setattr(
+        gemini_provider_module.genai,
+        "Client",
+        lambda **kwargs: fake_client,
+    )
+    provider = _make_provider(
+        extra_models=[
+            ModelInfo(
+                id="gemini-4-neon",
+                name="Gemini 4 Neon",
+                thinking_enabled=True,
+                reasoning_effort="high",
+                thinking_control=ThinkingControl(
+                    kind="effort",
+                    efforts=["low", "medium", "high", "xhigh"],
+                    supports_off=False,
+                    wire="gemini_level",
+                ),
+            ),
+        ],
+    )
+
+    with agent_thinking_level("inherit"):
+        model = provider.get_chat_model_instance("gemini-4-neon")
+
+    async def fake_format(self, messages):
+        del self, messages
+        return []
+
+    monkeypatch.setattr(type(model.formatter), "format", fake_format)
+    await model._call_api("gemini-4-neon", [])
+
+    assert captured["config"]["thinking_config"] == {
+        "thinking_level": "high",
+        "include_thoughts": True,
+    }

@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import ssl
 
+import aiohttp
 import anthropic
+from google.genai import errors as genai_errors
 import httpx
 import openai
 import pytest
+from yarl import URL
 
 from qwenpaw.providers.model_error_policy import classify_model_error
 
@@ -476,6 +480,116 @@ def test_body_overflow_does_not_retry_or_fallback(status, message):
     assert asdict(classify_model_error(HttpError(status, message))) == {
         "kind": "request_body_overflow",
         "status_code": status,
+        "retryable": False,
+        "fallback_eligible": False,
+    }
+
+
+def _aiohttp_connection_key() -> aiohttp.client_reqrep.ConnectionKey:
+    return aiohttp.client_reqrep.ConnectionKey(
+        host="generativelanguage.googleapis.com",
+        port=443,
+        is_ssl=True,
+        ssl=True,
+        proxy=None,
+        proxy_auth=None,
+        proxy_headers_hash=None,
+    )
+
+
+def _aiohttp_request_info() -> aiohttp.RequestInfo:
+    url = URL("https://generativelanguage.googleapis.com/v1beta/models")
+    return aiohttp.RequestInfo(
+        url=url,
+        method="POST",
+        headers={},
+        real_url=url,
+    )
+
+
+@pytest.mark.parametrize(
+    "error_factory",
+    [
+        lambda: aiohttp.ClientConnectorError(
+            _aiohttp_connection_key(),
+            ConnectionResetError("TLS handshake reset"),
+        ),
+        lambda: aiohttp.ClientConnectorSSLError(
+            _aiohttp_connection_key(),
+            ssl.SSLError("TLS record layer failure"),
+        ),
+        lambda: aiohttp.ServerDisconnectedError("Server disconnected"),
+        lambda: aiohttp.ClientPayloadError(
+            "Response payload is not completed",
+        ),
+        lambda: aiohttp.ClientHttpProxyError(
+            _aiohttp_request_info(),
+            (),
+            status=502,
+            message="Bad Gateway",
+        ),
+        lambda: ssl.SSLEOFError("EOF occurred in violation of protocol"),
+        lambda: genai_errors.ServerError(503, {"error": "unavailable"}),
+    ],
+)
+def test_gemini_aiohttp_and_ssl_transient_errors_allow_retry_and_fallback(
+    error_factory,
+) -> None:
+    decision = classify_model_error(error_factory())
+
+    assert decision.kind == "transient"
+    assert decision.retryable is True
+    assert decision.fallback_eligible is True
+
+
+@pytest.mark.parametrize(
+    ("error_factory", "expected_kind", "expected_status"),
+    [
+        (
+            lambda: aiohttp.ClientConnectorCertificateError(
+                _aiohttp_connection_key(),
+                ssl.SSLCertVerificationError("certificate verify failed"),
+            ),
+            "unknown",
+            None,
+        ),
+        (
+            lambda: aiohttp.ServerFingerprintMismatch(
+                b"expected",
+                b"got",
+                "generativelanguage.googleapis.com",
+                443,
+            ),
+            "unknown",
+            None,
+        ),
+        (
+            lambda: ssl.SSLCertVerificationError("certificate verify failed"),
+            "unknown",
+            None,
+        ),
+        (
+            lambda: aiohttp.ClientHttpProxyError(
+                _aiohttp_request_info(),
+                (),
+                status=407,
+                message="Proxy Authentication Required",
+            ),
+            "bad_request",
+            407,
+        ),
+    ],
+)
+def test_permanent_tls_and_proxy_auth_errors_do_not_retry(
+    error_factory,
+    expected_kind: str,
+    expected_status: int | None,
+) -> None:
+    decision = classify_model_error(error_factory())
+
+    assert asdict(decision) == {
+        "kind": expected_kind,
+        "status_code": expected_status,
         "retryable": False,
         "fallback_eligible": False,
     }

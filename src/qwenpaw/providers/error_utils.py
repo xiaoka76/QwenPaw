@@ -89,11 +89,8 @@ def _status_from_error_messages(exc: Exception) -> int | None:
 
 def extract_status_code(exc: Exception) -> int | None:
     """Best-effort HTTP status extraction across supported provider SDKs."""
-    for value in (
-        getattr(exc, "status_code", None),
-        getattr(exc, "code", None),
-    ):
-        status = _as_http_status(value)
+    for attr in ("status_code", "status", "code"):
+        status = _as_http_status(getattr(exc, attr, None))
         if status is not None:
             return status
 

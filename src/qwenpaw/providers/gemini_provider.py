@@ -28,6 +28,7 @@ from qwenpaw.providers.provider import (
     ModelInfo,
     Provider,
 )
+from qwenpaw.providers.thinking import model_default_thinking
 from ..utils.io_utils import run_sync_io
 from ..utils.logging import sanitize_log_value
 from .capping_formatter import _CappingGeminiFormatter
@@ -44,6 +45,18 @@ def resolve_thinking_config(config: dict, parameters=None) -> dict:
             f"include_thoughts": False,
             f"thinking_budget": 0,
         }
+    elif isinstance(config.get(f"thinking_config"), dict):
+        thinking = dict(config[f"thinking_config"])
+        if parameters is not None:
+            level = thinking.get(f"thinking_level")
+            budget = thinking.get(f"thinking_budget")
+            disabled = budget == 0 or (
+                isinstance(level, str)
+                and level.strip().lower() in {f"off", f"none"}
+            )
+            if not disabled and (level is not None or budget is not None):
+                thinking.setdefault(f"include_thoughts", True)
+        config[f"thinking_config"] = thinking
     elif parameters is not None and parameters.thinking_enable:
         thinking = {f"include_thoughts": True}
         if parameters.thinking_budget is not None:
@@ -386,6 +399,32 @@ class GeminiProvider(Provider):
         if max_tokens is not None and "max_output_tokens" not in adapted:
             adapted["max_output_tokens"] = max_tokens
         return adapted
+
+    def _apply_thinking_config(self, model_id: str, effective: dict) -> None:
+        """Serialize configured model defaults before request overrides."""
+        info = self.resolve_model_info(model_id)
+        if all(
+            value is None
+            for value in (
+                info.thinking_enabled,
+                info.thinking_budget,
+                info.reasoning_effort,
+            )
+        ):
+            return
+        preference = model_default_thinking(
+            resolve_thinking_config(effective),
+            self.thinking_control(model_id),
+            default_enabled=info.thinking_enabled,
+            default_effort=info.reasoning_effort,
+            default_budget=info.thinking_budget,
+        )
+        override = self.get_agent_thinking_kwargs(
+            model_id,
+            preference.level,
+            preference.budget_tokens,
+        )
+        self._replace_thinking_kwargs(effective, override)
 
     def get_chat_model_instance(self, model_id: str) -> ChatModelBase:
         from agentscope.credential import GeminiCredential

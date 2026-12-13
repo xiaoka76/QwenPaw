@@ -6,6 +6,7 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any, AsyncGenerator, cast
 
+import aiohttp
 import pytest
 from agentscope.agent import Agent, InjectionConfig
 from agentscope.message import (
@@ -1826,5 +1827,78 @@ async def test_stream_rate_limit_under_cap_still_retries() -> None:
         assert inner.calls == 2
         stats = _limiters[model.model_key].stats()
         assert stats["total_rate_limited"] == 1
+    finally:
+        _limiters.clear()
+
+
+@pytest.mark.asyncio
+async def test_stream_retries_aiohttp_connector_error_after_idle_timeout() -> (
+    None
+):
+    """Reproduces Gemini aiohttp TLS reset on retry after idle timeout."""
+    _limiters.clear()
+    state = {
+        "started": asyncio.Event(),
+        "closed": False,
+    }
+    conn_key = aiohttp.client_reqrep.ConnectionKey(
+        host="generativelanguage.googleapis.com",
+        port=443,
+        is_ssl=True,
+        ssl=True,
+        proxy=None,
+        proxy_auth=None,
+        proxy_headers_hash=None,
+    )
+
+    class _IdleThenAiohttpResetThenSuccessModel:
+        _provider_id = "gemini"
+        model = "gemini-4-neon"
+        stream = True
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            del args, kwargs
+            self.calls += 1
+            if self.calls == 1:
+                return _hanging_stream(state)
+            if self.calls == 2:
+                raise aiohttp.ClientConnectorError(
+                    conn_key,
+                    ConnectionResetError("SSL handshake reset"),
+                )
+            return _immediate_content_stream()
+
+    try:
+        inner = _IdleThenAiohttpResetThenSuccessModel()
+        model = RetryChatModel(
+            inner,  # type: ignore[arg-type]
+            retry_config=RetryConfig(
+                enabled=True,
+                max_retries=3,
+                backoff_base=0.05,
+                backoff_cap=0.1,
+            ),
+            rate_limit_config=RateLimitConfig(
+                max_concurrent=1,
+                max_qpm=0,
+                pause_seconds=1.0,
+                jitter_range=0.0,
+                acquire_timeout=10.0,
+            ),
+            stream_first_content_timeout=0.05,
+            stream_idle_timeout=5.0,
+        )
+
+        result = await model(messages=[{"role": "user", "content": "hi"}])
+        stream = cast(AsyncGenerator[Any, None], result)
+        chunks = [chunk.content async for chunk in stream]
+
+        assert chunks == ["first", "second"]
+        assert inner.calls == 3
+        assert state["closed"] is True
+        assert _limiters[model.model_key].stats()["current_in_flight"] == 0
     finally:
         _limiters.clear()

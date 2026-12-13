@@ -4,11 +4,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ssl
 from typing import Literal
 
 import anthropic
+from google.genai import errors as genai_errors
 import httpx
 import openai
+
+try:
+    import aiohttp
+except ImportError:  # pragma: no cover - optional transport dependency
+    aiohttp = None  # type: ignore[assignment]
 
 from .error_utils import extract_status_code, is_request_body_too_large
 
@@ -41,6 +48,7 @@ _SDK_TRANSIENT_ERRORS = (
     anthropic.APIConnectionError,
     anthropic.APITimeoutError,
     anthropic.InternalServerError,
+    genai_errors.ServerError,
 )
 
 
@@ -71,6 +79,20 @@ def _is_sdk_rate_limit(exc: Exception) -> bool:
 
 def _is_sdk_transient(exc: Exception) -> bool:
     """Return whether an installed SDK identifies a transient failure."""
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return False
+    if aiohttp is not None and isinstance(
+        exc,
+        aiohttp.ServerFingerprintMismatch,
+    ):
+        return False
+    if isinstance(exc, ssl.SSLError):
+        return True
+    if aiohttp is not None and isinstance(
+        exc,
+        (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError),
+    ):
+        return True
     return isinstance(exc, _SDK_TRANSIENT_ERRORS)
 
 
